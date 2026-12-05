@@ -125,6 +125,7 @@ impl VectorStore {
     ) -> Result<(), String> {
         let texts: Vec<String> = docs.iter().map(|(_, text, _)| text.clone()).collect();
         let vectors = embed_documents(self.provider, &self.model, &texts)?;
+        let original_len = self.collection.documents.len();
         for ((id, text, metadata), embedding) in docs.into_iter().zip(vectors) {
             self.collection.documents.push(StoredDocument {
                 id,
@@ -133,7 +134,11 @@ impl VectorStore {
                 metadata,
             });
         }
-        self.save()
+        if let Err(error) = self.save() {
+            self.collection.documents.truncate(original_len);
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Top-k similarity search by cosine similarity, highest first.

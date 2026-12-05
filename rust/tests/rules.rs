@@ -382,6 +382,35 @@ fn an_open_vector_store_keeps_its_embedding_provider() {
     assert!((matches[0].0 - 1.0).abs() < 1e-9);
 }
 
+#[test]
+fn a_failed_collection_write_leaves_the_store_ready_to_retry() {
+    use think_tank::kb::get_vector_store;
+
+    let _g = clean_env();
+    let dir = support::TempDir::new("collection-write-retry");
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    std::env::set_var("THINK_TANK_KB_PATH", &dir.path);
+    let mut store = get_vector_store().unwrap();
+    let target = dir.path.join(format!("{}.json", store.collection.name));
+    std::fs::create_dir(&target).unwrap();
+
+    let documents = vec![(
+        "new".into(),
+        "A document to save".into(),
+        Default::default(),
+    )];
+    assert!(store.add_documents(documents.clone()).is_err());
+    assert!(store.is_empty());
+    assert_eq!(std::fs::read_dir(&dir.path).unwrap().count(), 1);
+
+    std::fs::remove_dir(&target).unwrap();
+    store.add_documents(documents).unwrap();
+    let saved = get_vector_store().unwrap();
+    assert_eq!(saved.collection.documents.len(), 1);
+    assert_eq!(saved.collection.documents[0].id, "new");
+}
+
 // ---------------------------------------------------------------------------
 // Credentials
 // ---------------------------------------------------------------------------
