@@ -536,10 +536,22 @@ window.addEventListener("hashchange", () => {
 
 // Dev live-reload: reload when any file under ui/web changes.
 let seenVersion = null;
-setInterval(async () => {
+let checkingVersion = false;
+
+async function checkVersion() {
+  if (document.hidden || checkingVersion) return;
+  checkingVersion = true;
   try {
-    const version = await (await fetch("/__version")).text();
+    const response = await fetch("/__version");
+    if (!response.ok) return;
+    const version = await response.text();
     if (seenVersion !== null && version !== seenVersion) location.reload();
     seenVersion = version;
   } catch { /* server restarting */ }
-}, 700);
+  finally {
+    checkingVersion = false;
+  }
+}
+
+document.addEventListener("visibilitychange", checkVersion);
+setInterval(checkVersion, 700);
