@@ -390,6 +390,32 @@ fn cli_without_credentials_exits_nonzero_and_says_what_is_missing() {
 }
 
 #[test]
+fn cli_rejects_invalid_provider_config_before_opening_the_kb() {
+    use std::process::Command;
+
+    let _guard = support::lock();
+    let dir = TempDir::new("cli-invalid-provider");
+    let blocked_store = dir.path.join("blocked");
+    std::fs::write(&blocked_store, "not a directory").unwrap();
+    for variable in ["THINK_TANK_PROVIDER", "THINK_TANK_SKEPTIC_PROVIDER"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_think-tank"))
+            .arg("topic")
+            .env_clear()
+            .env("THINK_TANK_KB_PATH", &blocked_store)
+            .env("OLLAMA_CLOUD_API_KEY", "stub-chat-key")
+            .env("OPENROUTER_API_KEY", "stub-embed-key")
+            .env("THINK_TANK_BASE_URL_OPENROUTER", "http://127.0.0.1:0/v1")
+            .env(variable, "typo")
+            .output()
+            .expect("run the CLI binary");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{variable}: {stderr}");
+        assert!(stderr.contains("Unknown provider"), "{variable}: {stderr}");
+        assert!(output.stdout.is_empty(), "{variable}: run started");
+    }
+}
+
+#[test]
 fn state_round_filters_are_consistent_with_the_arbiter() {
     let mut state = initial_state("topic", None);
     state.claims.push(claim(0, "round zero text", vec![1.0]));

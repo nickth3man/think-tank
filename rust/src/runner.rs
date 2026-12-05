@@ -113,13 +113,13 @@ pub fn initial_state(topic: &str, config: Option<Config>) -> ThinkTankState {
     }
 }
 
-/// Raise when a provider key is unset.
-pub fn require_credentials() -> Result<(), MissingCredentialsError> {
-    let missing = missing_credentials().unwrap_or_default();
+/// Check provider selection before checking for its credentials.
+pub fn require_credentials() -> Result<(), PrepareError> {
+    let missing = missing_credentials().map_err(PrepareError::Configuration)?;
     if missing.is_empty() {
         Ok(())
     } else {
-        Err(MissingCredentialsError { missing })
+        Err(MissingCredentialsError { missing }.into())
     }
 }
 
@@ -144,6 +144,7 @@ pub fn prepare_run() -> Result<PreparedRun, PrepareError> {
 
 #[derive(Debug)]
 pub enum PrepareError {
+    Configuration(String),
     Missing(MissingCredentialsError),
     VectorStore(String),
 }
@@ -157,6 +158,7 @@ impl From<MissingCredentialsError> for PrepareError {
 impl std::fmt::Display for PrepareError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            PrepareError::Configuration(e) => write!(f, "configuration: {}", e),
             PrepareError::Missing(e) => write!(f, "Missing credentials: {}", e),
             PrepareError::VectorStore(e) => write!(f, "vector store: {}", e),
         }
