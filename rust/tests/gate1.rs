@@ -390,6 +390,23 @@ fn cli_without_credentials_exits_nonzero_and_says_what_is_missing() {
 }
 
 #[test]
+fn cli_rejects_a_blank_topic_before_provider_setup() {
+    use std::process::{Command, Stdio};
+
+    for args in [vec!["  "], vec![]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_think-tank"))
+            .args(args)
+            .env_clear()
+            .stdin(Stdio::null())
+            .output()
+            .expect("run the CLI binary");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("No topic provided"), "{stderr}");
+    }
+}
+
+#[test]
 fn cli_rejects_invalid_provider_config_before_opening_the_kb() {
     use std::process::Command;
 

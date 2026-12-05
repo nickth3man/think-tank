@@ -40,6 +40,17 @@ fn prompt_topic() -> String {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let topic = if args.is_empty() {
+        prompt_topic()
+    } else {
+        args.join(" ").trim().to_string()
+    };
+    if topic.is_empty() {
+        eprintln!("No topic provided. Pass it as a CLI argument or enter it when prompted.");
+        std::process::exit(1);
+    }
+
     let prepared = match prepare_run() {
         Ok(prepared) => prepared,
         Err(PrepareError::Missing(exc)) => {
@@ -69,17 +80,6 @@ fn main() {
         );
     } else {
         println!("[seed] Vector collection already has documents — skipping seed.\n");
-    }
-
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let topic = if args.is_empty() {
-        prompt_topic()
-    } else {
-        args.join(" ").trim().to_string()
-    };
-    if topic.is_empty() {
-        eprintln!("No topic provided. Pass it as a CLI argument or enter it when prompted.");
-        std::process::exit(1);
     }
 
     let state = initial_state(&topic, None);
