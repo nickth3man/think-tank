@@ -581,6 +581,17 @@ fn embed_batch(
     model: &str,
     texts: &[String],
 ) -> Result<Vec<Vec<f64>>, String> {
+    #[derive(serde::Deserialize)]
+    struct EmbeddingItem {
+        index: Option<usize>,
+        embedding: Vec<f64>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct EmbeddingResponse {
+        data: Vec<EmbeddingItem>,
+    }
+
     let key = api_key(provider)?;
     let url = format!(
         "{}/embeddings",
@@ -588,24 +599,32 @@ fn embed_batch(
     );
     let body = json!({"model": model, "input": texts});
     let response = post_json(&url, &key, &provider.default_headers(), &body)?;
-    let data = response
-        .get("data")
-        .and_then(|d| d.as_array())
-        .ok_or_else(|| "embedding response had no data".to_string())?;
-    let mut out = Vec::with_capacity(data.len());
-    for item in data {
-        let embedding = item
-            .get("embedding")
-            .and_then(|e| e.as_array())
-            .ok_or_else(|| "embedding item had no vector".to_string())?;
-        out.push(
-            embedding
-                .iter()
-                .filter_map(|v| v.as_f64())
-                .collect::<Vec<f64>>(),
-        );
+    let EmbeddingResponse { mut data } =
+        serde_json::from_value(response).map_err(|e| format!("invalid embedding response: {e}"))?;
+    if data.len() != texts.len() {
+        return Err(format!(
+            "embedding response returned {} vectors for {} inputs",
+            data.len(),
+            texts.len()
+        ));
     }
-    Ok(out)
+    if data.iter().any(|item| item.index.is_some()) {
+        data.sort_unstable_by_key(|item| item.index);
+        if data
+            .iter()
+            .enumerate()
+            .any(|(i, item)| item.index != Some(i))
+        {
+            return Err("embedding response had missing or invalid input indices".into());
+        }
+    }
+    if let Some(first) = data.first() {
+        let dimensions = first.embedding.len();
+        if dimensions == 0 || data.iter().any(|item| item.embedding.len() != dimensions) {
+            return Err("embedding response had empty or inconsistent vectors".into());
+        }
+    }
+    Ok(data.into_iter().map(|item| item.embedding).collect())
 }
 
 /// Embed a batch of documents, recording one span per batch.

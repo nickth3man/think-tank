@@ -252,6 +252,42 @@ fn reasoning_effort_is_opt_in_per_provider() {
 // ---------------------------------------------------------------------------
 
 #[test]
+fn embedding_batches_keep_input_order_and_reject_incomplete_or_invalid_vectors() {
+    use think_tank::llm::embed_documents;
+
+    let _g = clean_env();
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    let provider = resolve_embedding_provider(None).unwrap();
+    let texts = ["first".into(), "second".into()];
+    let embed = || embed_documents(provider, "stub-embed", &texts);
+
+    support::next_embedding_response(json!({"data": [
+        {"index": 1, "embedding": [0, 1]},
+        {"index": 0, "embedding": [1, 0]}
+    ]}));
+    assert_eq!(embed().unwrap(), vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
+
+    for rejected in [
+        json!([{"index": 0, "embedding": [1, 0]}]),
+        json!([{"index": 0, "embedding": [1, 0]}, {"index": 0, "embedding": [0, 1]}]),
+        json!([{"index": 0, "embedding": [1, 0]}, {"index": 1, "embedding": [0, "bad"]}]),
+        json!([{"index": 0, "embedding": [1, 0]}, {"index": 1, "embedding": [1]}]),
+        json!([{"index": 0, "embedding": []}, {"index": 1, "embedding": []}]),
+        json!([{"embedding": [1, 0]}, {"index": 1, "embedding": [0, 1]}]),
+    ] {
+        support::next_embedding_response(json!({"data": rejected}));
+        assert!(embed().is_err(), "accepted {rejected}");
+    }
+
+    support::next_embedding_response(json!({"data": [
+        {"embedding": [1, 0]},
+        {"embedding": [0, 1]}
+    ]}));
+    assert_eq!(embed().unwrap(), vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
+}
+
+#[test]
 fn embeddings_resolve_independently_of_chat() {
     let _g = clean_env();
     assert_eq!(resolve_embedding_provider(None).unwrap().name, "openrouter");
