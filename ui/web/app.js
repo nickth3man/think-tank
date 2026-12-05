@@ -72,6 +72,7 @@ function build(report) {
 
 const roundOf = (n) => R.rounds.find((r) => r.number === n);
 const order = () => [...R.rounds.flatMap((r) => STEPS.map((s) => ({ round: r.number, step: s.id }))), { round: R.rounds.length, step: "final" }];
+const reportUrl = (scenario) => `/api/report?scenario=${encodeURIComponent(scenario)}`;
 
 function linkedStep() {
   const params = new URLSearchParams(location.hash.slice(1));
@@ -403,7 +404,9 @@ function renderSettings() {
     ["source", `${R.source.kind} · ${R.source.scenario}`],
     ...Object.entries(c.values).map(([k, v]) => [`set ${k}`, v]),
   ];
-  return `<div class="chips">${chips.map(([k, v]) => `<span class="chip"><span class="muted">${esc(k)}</span> <b>${esc(v)}</b></span>`).join("")}</div>`;
+  const scenario = chrome.current;
+  return `<div class="chips">${chips.map(([k, v]) => `<span class="chip"><span class="muted">${esc(k)}</span> <b>${esc(v)}</b></span>`).join("")}
+    <a class="ref" href="${reportUrl(scenario)}" download="think-tank-${esc(scenario)}.json">Download replay JSON</a></div>`;
 }
 
 function renderFields() {
@@ -512,7 +515,7 @@ async function load() {
   const { scenarios } = await getJson("/api/scenarios");
   const asked = new URL(location.href).searchParams.get("scenario");
   const current = scenarios.includes(asked) ? asked : scenarios[0];
-  R = await getJson(`/api/report?scenario=${encodeURIComponent(current)}`);
+  R = await getJson(reportUrl(current));
   IX = build(R);
   chrome = { scenarios, current };
   sel = linkedStep() ?? order().at(-1);
