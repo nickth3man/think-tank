@@ -152,7 +152,8 @@ select { background: var(--panel); color: var(--ink); border: 1px solid var(--li
 .wf-head { display: grid; grid-template-columns: 290px minmax(0, 1fr) 80px; gap: 8px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 3px; margin-bottom: 3px; }
 .wf-track { position: relative; height: 12px; background: var(--panel2); border-radius: 3px; }
 .wf-track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--c); min-width: 2px; }
-.ev-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 130px; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ev-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) min(130px, 30%); gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.ev-row > :nth-child(2) { overflow-wrap: anywhere; }
 .sim { display: flex; align-items: center; }
 .chips .chip { margin-bottom: 4px; }
 .fgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 4px; } .fgroup b { width: 90px; color: var(--muted); font-weight: 500; }
