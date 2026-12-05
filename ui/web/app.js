@@ -442,7 +442,15 @@ function render() {
   const rail = document.querySelector(".rail");
   if (rail) {
     rail.scrollTop = scrollRail;
-    rail.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+    const selected = rail.querySelector(".on");
+    if (selected) {
+      const railTop = rail.getBoundingClientRect().top + rail.clientTop;
+      const row = selected.getBoundingClientRect();
+      if (row.top < railTop) rail.scrollTop += row.top - railTop;
+      else if (row.bottom > railTop + rail.clientHeight) {
+        rail.scrollTop += row.bottom - railTop - rail.clientHeight;
+      }
+    }
   }
   const url = new URL(location.href);
   url.searchParams.set("scenario", chrome.current);
