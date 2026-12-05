@@ -98,9 +98,15 @@ impl std::error::Error for MissingCredentialsError {}
 
 /// Build the state a deliberation starts from.
 pub fn initial_state(topic: &str, config: Option<Config>) -> ThinkTankState {
+    let mut config = config.unwrap_or_default();
+    config
+        .values
+        .entry("alignment_threshold".into())
+        .or_insert_with(|| DEFAULT_ALIGNMENT_THRESHOLD.to_string());
+
     ThinkTankState {
         topic: topic.to_string(),
-        config: config.unwrap_or_default(),
+        config,
         claims: Vec::new(),
         challenges: Vec::new(),
         expansions: Vec::new(),

@@ -116,6 +116,22 @@ fn max_rounds_forces_best_effort_synthesis() {
 }
 
 #[test]
+fn default_config_converges_above_its_documented_threshold() {
+    let mut state = initial_state("topic", None);
+    state.current_round = 1;
+    state
+        .claims
+        .push(claim(0, "prior position text", vec![1.0, 0.0]));
+    state
+        .claims
+        .push(claim(1, "current position text", vec![0.6, 0.8]));
+
+    let after = arbiter_node(&state).expect("arbiter");
+    assert!((after.alignment_score - 0.68).abs() < 1e-9);
+    assert_eq!(route_after_arbiter(&after), Route::End);
+}
+
+#[test]
 fn expansion_directive_targets_next_round_and_weak_dimensions() {
     let mut state = initial_state("topic", None);
     let mut first = claim(0, "first position text", vec![1.0, 0.0]);
