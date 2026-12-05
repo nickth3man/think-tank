@@ -105,20 +105,24 @@ fn main() {
         })
     });
 
-    match outcome {
-        Ok(final_state) => {
-            if final_state.synthesis.is_none() {
-                eprintln!("deliberation ended without a synthesis");
-                std::process::exit(1);
-            }
+    let success = match outcome {
+        Ok(final_state) if final_state.synthesis.is_some() => {
             print!("{}", separator("DELIBERATION COMPLETE"));
-            if recorder().enabled() {
-                println!("{}", recorder().report(40, Some(&run_id)));
-            }
+            true
+        }
+        Ok(_) => {
+            eprintln!("deliberation ended without a synthesis");
+            false
         }
         Err(err) => {
             eprintln!("deliberation failed: {}", err);
-            std::process::exit(1);
+            false
         }
+    };
+    if recorder().enabled() {
+        println!("{}", recorder().report(40, Some(&run_id)));
+    }
+    if !success {
+        std::process::exit(1);
     }
 }

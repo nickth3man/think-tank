@@ -336,7 +336,7 @@ fn researcher_embeds_with_the_configured_embedding_provider() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cli_exits_zero_on_a_stub_run() {
+fn cli_reports_success_and_profiles_a_failed_run() {
     use std::process::Command;
 
     let _guard = support::lock();
@@ -345,7 +345,8 @@ fn cli_exits_zero_on_a_stub_run() {
     install_env(&base_url);
     install_script(script());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_think-tank"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_think-tank"));
+    command
         .arg("Should companies adopt fully remote work?")
         .env("THINK_TANK_KB_PATH", dir.path.to_str().unwrap())
         .env("THINK_TANK_PROVIDER", "ollama_cloud")
@@ -356,9 +357,8 @@ fn cli_exits_zero_on_a_stub_run() {
         )
         .env("THINK_TANK_BASE_URL_OPENROUTER", format!("{}/v1", base_url))
         .env("OLLAMA_CLOUD_API_KEY", "stub-chat-key")
-        .env("OPENROUTER_API_KEY", "stub-embed-key")
-        .output()
-        .expect("run the CLI binary");
+        .env("OPENROUTER_API_KEY", "stub-embed-key");
+    let output = command.output().expect("run the CLI binary");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -380,6 +380,19 @@ fn cli_exits_zero_on_a_stub_run() {
     );
     assert!(stdout.contains("Round ............. 0"), "round 0 printed");
     assert!(stdout.contains("Round ............. 1"), "round 1 printed");
+
+    install_script(Vec::new());
+    let failure = command
+        .env("THINK_TANK_PROFILE", "1")
+        .output()
+        .expect("run the CLI with empty stub responses");
+    let stderr = String::from_utf8_lossy(&failure.stderr);
+    let stdout = String::from_utf8_lossy(&failure.stdout);
+    assert_eq!(failure.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("deliberation failed"), "{stderr}");
+    assert!(stdout.contains("PROFILE"), "{stdout}");
+    assert!(stdout.contains("researcher.llm"), "{stdout}");
+    assert!(!stdout.contains("DELIBERATION COMPLETE"), "{stdout}");
 }
 
 #[test]
