@@ -390,7 +390,7 @@ function renderTiming() {
 
 function renderEvidence() {
   const e = R.evidence;
-  return `<div class="ev">${e.documents.map((d, i) => `<div class="ev-row"><span class="n">#${i + 1}</span><span class="clip2">${esc(d.text)}</span>
+  return `<div class="ev">${e.documents.map((d, i) => `<div class="ev-row"><span class="n">#${i + 1}</span><span>${esc(d.text)}</span>
     <span class="sim" title="${esc(TIPS.cosine)}">${meter(Math.max(d.similarity, 0))}<b>${n2(d.similarity)}</b></span></div>`).join("")}</div>`;
 }
 
