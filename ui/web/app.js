@@ -73,6 +73,15 @@ function build(report) {
 const roundOf = (n) => R.rounds.find((r) => r.number === n);
 const order = () => [...R.rounds.flatMap((r) => STEPS.map((s) => ({ round: r.number, step: s.id }))), { round: R.rounds.length, step: "final" }];
 
+function linkedStep() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const round = Number(params.get("r"));
+  const step = params.get("s");
+  if (!roundOf(round)) return null;
+  if (step === "final") return { round: R.rounds.length, step };
+  return STEPS.some((item) => item.id === step) ? { round, step } : null;
+}
+
 // ---------- small parts ----------
 
 function chipAgent(id) {
@@ -432,7 +441,10 @@ function render() {
     rail.scrollTop = scrollRail;
     rail.querySelector(".on")?.scrollIntoView({ block: "nearest" });
   }
-  history.replaceState(null, "", `#r=${sel.round}&s=${sel.step}`);
+  const url = new URL(location.href);
+  url.searchParams.set("scenario", chrome.current);
+  url.hash = `r=${sel.round}&s=${sel.step}`;
+  history.replaceState(null, "", url);
 }
 
 function go(round, step) {
@@ -503,8 +515,7 @@ async function load() {
   R = await getJson(`/api/report?scenario=${encodeURIComponent(current)}`);
   IX = build(R);
   chrome = { scenarios, current };
-  const m = location.hash.match(/r=(\d+)&s=(\w+)/);
-  sel = m && roundOf(Number(m[1])) ? { round: Number(m[1]), step: m[2] } : { round: R.rounds.length, step: "final" };
+  sel = linkedStep() ?? order().at(-1);
   document.title = `Think Tank · ${R.topic}`;
   render();
 }
@@ -515,8 +526,9 @@ load().catch((error) => {
 
 // Deep links: a hash change selects another round/step without a reload.
 window.addEventListener("hashchange", () => {
-  const m = location.hash.match(/r=(\d+)&s=(\w+)/);
-  if (m && roundOf(Number(m[1]))) go(m[1], m[2]);
+  if (!R || location.hash === "#main") return;
+  const target = linkedStep() ?? order().at(-1);
+  go(target.round, target.step);
 });
 
 // Dev live-reload: reload when any file under ui/web changes.
