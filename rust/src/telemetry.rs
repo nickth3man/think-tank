@@ -203,23 +203,18 @@ impl Recorder {
         for span in &spans {
             *out.entry(span.kind.clone()).or_insert(0.0) += span.duration();
         }
-        let mut ordered = spans.clone();
-        ordered.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| b.depth.cmp(&a.depth)));
-        for parent in &ordered {
+        for parent in &spans {
             if parent.end.is_none() {
                 continue;
             }
-            for child in &ordered {
-                if child.end.is_none() || std::ptr::eq(parent, child) {
-                    continue;
-                }
-                let contained = child.start >= parent.start
+            let exclusive = out.get_mut(&parent.kind).expect("registered span kind");
+            for child in &spans {
+                if child.depth == parent.depth + 1
+                    && child.start >= parent.start
+                    && child.end.is_some()
                     && child.end <= parent.end
-                    && child.depth > parent.depth;
-                if contained {
-                    if let Some(total) = out.get_mut(&parent.kind) {
-                        *total -= child.duration();
-                    }
+                {
+                    *exclusive -= child.duration();
                 }
             }
         }
@@ -328,4 +323,39 @@ pub fn span<T>(name: &str, kind: &str, f: impl FnOnce() -> T) -> T {
 /// Record a span carrying fixed attributes.
 pub fn span_attrs<T>(name: &str, kind: &str, attrs: &[(&str, String)], f: impl FnOnce() -> T) -> T {
     recorder().mark(name, kind, attrs, f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn exclusive_time_subtracts_nested_work_once() {
+        let start = Instant::now();
+        let span = |kind: &str, depth, offset, duration| Span {
+            name: kind.into(),
+            kind: kind.into(),
+            start: start + Duration::from_secs(offset),
+            end: Some(start + Duration::from_secs(offset + duration)),
+            depth,
+            run_id: None,
+            attrs: Vec::new(),
+            error: None,
+        };
+        let recorder = Recorder {
+            inner: Mutex::new(vec![
+                span("llm", 2, 3, 2),
+                span("node", 1, 2, 5),
+                span("graph", 0, 0, 10),
+            ]),
+            ..Recorder::default()
+        };
+
+        let totals = recorder.exclusive_totals(None);
+        assert_eq!(totals["llm"], 2.0);
+        assert_eq!(totals["node"], 3.0);
+        assert_eq!(totals["graph"], 5.0);
+        assert_eq!(totals.values().sum::<f64>(), recorder.wall_clock(None));
+    }
 }
