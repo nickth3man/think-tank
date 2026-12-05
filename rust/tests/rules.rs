@@ -360,6 +360,28 @@ fn collection_name_tracks_provider_and_model() {
         .ends_with("__openrouter-some-weird-model-v2"));
 }
 
+#[test]
+fn an_open_vector_store_keeps_its_embedding_provider() {
+    use think_tank::kb::get_vector_store;
+
+    let _g = clean_env();
+    let dir = support::TempDir::new("bound-embedding-provider");
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    std::env::set_var("THINK_TANK_KB_PATH", &dir.path);
+    let mut store = get_vector_store().unwrap();
+    let passage = "Evidence from the first embedding space";
+    store
+        .add_documents(vec![("first".into(), passage.into(), Default::default())])
+        .unwrap();
+
+    std::env::set_var("THINK_TANK_EMBEDDING_PROVIDER", "mistral");
+    std::env::set_var("THINK_TANK_BASE_URL_MISTRAL", "http://127.0.0.1:0/v1");
+    let matches = store.similarity_search_scored(passage, 1).unwrap();
+    assert_eq!(matches[0].1.id, "first");
+    assert!((matches[0].0 - 1.0).abs() < 1e-9);
+}
+
 // ---------------------------------------------------------------------------
 // Credentials
 // ---------------------------------------------------------------------------

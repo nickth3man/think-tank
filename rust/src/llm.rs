@@ -652,7 +652,15 @@ pub fn embed_documents(
 pub fn embed_query(text: &str) -> Result<Vec<f64>, String> {
     let provider = resolve_embedding_provider(None)?;
     let model = embedding_model(provider, None);
-    let mut vectors = embed_batch(provider, &model, &[text.to_string()])?;
+    embed_query_with(provider, &model, text)
+}
+
+pub(crate) fn embed_query_with(
+    provider: &Provider,
+    model: &str,
+    text: &str,
+) -> Result<Vec<f64>, String> {
+    let mut vectors = embed_batch(provider, model, &[text.to_string()])?;
     vectors
         .pop()
         .ok_or_else(|| "embedding response was empty".to_string())

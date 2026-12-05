@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::llm::{
-    embed_documents, embed_query, embedding_collection_name, embedding_model,
+    embed_documents, embed_query_with, embedding_collection_name, embedding_model,
     resolve_embedding_provider,
 };
 use crate::telemetry::span;
@@ -154,7 +154,7 @@ impl VectorStore {
         if self.collection.documents.is_empty() {
             return Ok(Vec::new());
         }
-        let query_embedding = embed_query(query)?;
+        let query_embedding = embed_query_with(self.provider, &self.model, query)?;
         let mut scored: Vec<(f64, &StoredDocument)> = self
             .collection
             .documents
