@@ -223,12 +223,18 @@ fn int_env(name: &str, default: u32) -> u32 {
 }
 
 /// Reasoning effort to send, or `None` to omit the parameter entirely.
-fn effort_for(provider: &Provider) -> Option<String> {
-    provider.reasoning_effort?;
-    std::env::var("THINK_TANK_REASONING_EFFORT")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(|| provider.reasoning_effort.map(|e| e.to_string()))
+fn effort_for(provider: &Provider, agent_effort: Option<&str>) -> Option<String> {
+    let default = provider.reasoning_effort?;
+    Some(
+        agent_effort
+            .map(str::to_owned)
+            .or_else(|| {
+                std::env::var("THINK_TANK_REASONING_EFFORT")
+                    .ok()
+                    .filter(|v| !v.is_empty())
+            })
+            .unwrap_or_else(|| default.to_string()),
+    )
 }
 
 /// Per-agent chat client settings.
@@ -381,11 +387,7 @@ fn chat_completion(
         "temperature": spec.temperature,
         "max_tokens": token_cap,
     });
-    let effort = spec
-        .reasoning_effort
-        .clone()
-        .or_else(|| effort_for(provider));
-    if let Some(effort) = effort {
+    if let Some(effort) = effort_for(provider, spec.reasoning_effort.as_deref()) {
         body["reasoning_effort"] = json!(effort);
     }
     if let Some(kind) = schema {

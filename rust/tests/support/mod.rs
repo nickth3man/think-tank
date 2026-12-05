@@ -52,6 +52,7 @@ pub struct ScriptEntry {
 pub struct StubState {
     script: Vec<ScriptEntry>,
     embedding_response: Option<Value>,
+    last_chat_request: Option<Value>,
     cursor: usize,
     /// Schema names in the order the server received structured calls.
     call_order: Vec<String>,
@@ -232,6 +233,7 @@ fn handle(path: &str, body: &Value) -> Value {
     let schema = schema_of(body);
     let user = last_user_message(body);
     let mut guard = state().lock().expect("stub state");
+    guard.last_chat_request = Some(body.clone());
     guard.call_order.push(schema.clone());
     guard.user_messages.push(user.clone());
 
@@ -275,6 +277,15 @@ fn handle(path: &str, body: &Value) -> Value {
 
 pub fn next_embedding_response(response: Value) {
     state().lock().expect("stub state").embedding_response = Some(response);
+}
+
+pub fn last_chat_request() -> Value {
+    state()
+        .lock()
+        .expect("stub state")
+        .last_chat_request
+        .clone()
+        .expect("a chat request reached the stub")
 }
 
 /// Start the stub server on an ephemeral port; returns its base URL.

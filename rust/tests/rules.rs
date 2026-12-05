@@ -247,6 +247,40 @@ fn reasoning_effort_is_opt_in_per_provider() {
     assert_eq!(ollama.reasoning_effort, Some("none"));
 }
 
+#[test]
+fn chat_request_omits_reasoning_effort_for_unsupported_providers() {
+    use think_tank::llm::invoke_structured;
+
+    let _g = clean_env();
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    std::env::set_var("THINK_TANK_BASE_URL_MISTRAL", format!("{base_url}/v1"));
+    std::env::set_var("THINK_TANK_REASONING_EFFORT", "medium");
+    std::env::set_var("THINK_TANK_SKEPTIC_REASONING_EFFORT", "high");
+    let entry = support::ScriptEntry {
+        schema: "SkepticOutput".into(),
+        payload: json!({
+            "target_claim_id": "a-claim",
+            "stance": "refine",
+            "content": "Compare the results across teams",
+            "reasoning": "The team sizes vary substantially"
+        }),
+    };
+
+    for (provider, effort) in [("mistral", None), ("ollama_cloud", Some("high"))] {
+        std::env::set_var("THINK_TANK_SKEPTIC_PROVIDER", provider);
+        support::install_script(vec![entry.clone()]);
+        invoke_structured("skeptic", &Config::new(), SchemaKind::Skeptic, "", "", 0.0).unwrap();
+        assert_eq!(
+            support::last_chat_request()
+                .get("reasoning_effort")
+                .and_then(|value| value.as_str()),
+            effort,
+            "{provider}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Embeddings
 // ---------------------------------------------------------------------------
