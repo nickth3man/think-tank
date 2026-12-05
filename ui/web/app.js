@@ -422,7 +422,7 @@ let chrome = { scenarios: [], current: "" };
 function render() {
   const scrollRail = document.querySelector(".rail")?.scrollTop ?? 0;
   app.innerHTML = `${renderHeader(chrome.scenarios, chrome.current)}
-    <main class="grid">
+    <main id="main" class="grid" tabindex="-1">
       ${renderRail()}
       <div class="center"><div class="panel flow"><h2>Process<span class="muted"> — five steps; the Arbiter either loops or exits</span></h2>${renderControls()}${renderGraph()}</div>${renderChart()}</div>
       <div class="center">${renderDetail()}${renderScorePanel()}</div>
@@ -459,6 +459,14 @@ function play() {
   }, 1100);
   render();
 }
+
+document.querySelector(".skip").addEventListener("click", (event) => {
+  const main = document.getElementById("main");
+  if (!main) return;
+  event.preventDefault();
+  main.focus();
+  main.scrollIntoView();
+});
 
 app.addEventListener("click", (event) => {
   const t = event.target.closest("[data-go],[data-act],[data-tab],[data-ref]");
