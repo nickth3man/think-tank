@@ -5,6 +5,7 @@ pub mod devstub;
 pub mod graph;
 pub mod kb;
 pub mod llm;
+pub mod native;
 pub mod print;
 pub mod runner;
 pub mod schemas;

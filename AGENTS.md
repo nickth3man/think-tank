@@ -11,6 +11,9 @@ cargo build --manifest-path rust/Cargo.toml          # make build
 cargo run --release --manifest-path rust/Cargo.toml -- "topic..."   # make run
 cargo test --manifest-path rust/Cargo.toml           # make test
 make check                                           # fmt-check + clippy + test (what CI runs)
+make app SCENARIO=converge                           # native desktop window
+make ui                                              # local web dashboard (127.0.0.1:5174)
+make ui-check                                        # headless browser checks (not part of make check)
 ```
 
 `make run TOPIC="..."` forwards the topic as one quoted argument (so `?`, `*` and multi-word text are not split or glob-expanded); with no `TOPIC` the CLI prompts for one. All commands run from the repo root; `rust/` is not a separate workspace.
@@ -54,6 +57,26 @@ All providers speak the OpenAI protocol, so one HTTP client with a per-provider 
 
 The store is one JSON collection file per embedding space under `THINK_TANK_KB_PATH` (default `./kb_store`). The collection name is derived from the embedding provider and model (`embedding_collection_name`), so switching embedding models uses a separate collection rather than mixing vector dimensions. It is seeded from `SEED_DOCUMENTS` (dummy remote-work facts) when empty, and retrieval is cosine top-k. The legacy `chroma_db/` directory belongs to the removed Python implementation and is not read.
 
+### Presentation (`rust/src/native/`, `ui/web/`)
+
+Two visual surfaces render the same `uireport` document; neither holds domain
+logic.
+
+- **Native window** (`src/bin/think-tank-app.rs` + `src/native/`): egui/eframe on
+  wgpu. `theme.rs` owns the palette, type scale (variable-font `wght` axes pinned
+  per family) and spacing rhythm; `paint.rs` owns every custom drawing primitive;
+  `motion.rs` owns damped springs and the reduced-motion switch; `palette.rs` owns
+  the Cmd/Ctrl+K command surfaces; `widgets.rs` composes the surfaces; `app.rs`
+  owns layout, keyboard and playback. Custom
+  painted controls must call `Response::widget_info` so they keep an accessible
+  role and label, and must paint `paint::focus_ring` when `Response::has_focus()`
+  so Tab traversal stays visible. See `src/native/README.md` for the contract and keyboard map.
+- **Web dashboard** (`ui/web/`): plain HTML/CSS/JS served by `src/bin/think-tank-ui.rs`;
+  fonts are served from `ui/deck/fonts` under `/fonts/`. It must keep: authored
+  `:focus-visible` rings, a roving tablist with arrow keys, no horizontal overflow
+  from 390 px up, and `prefers-reduced-motion` support. `ui/web/tests/capture.cjs`
+  is the regression harness (needs Playwright's headless Chromium).
+
 ### Entry point and shared setup
 
 `rust/src/runner.rs` holds setup shared by the CLI and the tests: `initial_state`, `Config` and its convergence defaults, the credential check (`MissingCredentialsError`), and `prepare_run` (open and seed the collection). `rust/src/main.rs` is thin: it prints `rust/src/print.rs`'s rendering, which reproduces the old CLI's `textwrap` output.
@@ -65,6 +88,9 @@ The store is one JSON collection file per embedding space under `THINK_TANK_KB_P
 ## Tests
 
 Tests make no network calls. `rust/tests/support/mod.rs` runs a local OpenAI-protocol stub server and installs fake credentials; `tests/gate1.rs` drives the real loop against it and asserts node ordering, whole-state extension, and the arbiter formula. `tests/parity.rs` replays `rust/fixtures/python_golden.json` (recorded from the deleted Python implementation) and requires identical serialization, scores and CLI rendering. `tests/rules.rs` pins the provider/model/credential rules and dimension coercion.
+`tests/native_ui.rs` renders the real native app through `egui_kittest`/wgpu at 1×
+and 2×, five window classes, every step and both outcomes, asserts keyboard and
+playback behaviour, and writes PNGs to `rust/target/tmp/ui-shots`.
 
 Env-mutating tests hold `support::lock()` for their whole body; the stub keeps its own separate mutex because its server thread needs it while a test runs.
 
@@ -74,3 +100,8 @@ Env-mutating tests hold `support::lock()` for their whole body; the stub keeps i
 
 - The arbiter's module constants (0.75/2/6) are fallbacks; `runner::DEFAULT_ALIGNMENT_THRESHOLD` (0.65/2/6) is what a run actually uses.
 - `docs/` holds dated research notes, not current-state documentation.
+- egui/wgpu does not expose the macOS reduce-motion accessibility flag; the native
+  app honours `THINK_TANK_REDUCE_MOTION` and its own toggle instead. Do not claim
+  system-level reduced motion was verified.
+- `make check` stays network-free and browser-free. `make ui-check` is a separate,
+  local-only check that needs `playwright-core` and a headless Chromium.

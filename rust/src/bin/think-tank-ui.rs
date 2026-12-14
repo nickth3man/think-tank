@@ -31,6 +31,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
         Some("json") => "application/json; charset=utf-8",
         Some("svg") => "image/svg+xml",
+        Some("ttf") => "font/ttf",
         _ => "application/octet-stream",
     }
 }
@@ -107,6 +108,19 @@ fn query_param(query: &str, key: &str) -> Option<String> {
     })
 }
 
+/// The shared typefaces live once, in the deck asset directory, and are served
+/// under `/fonts/` so the dashboard does not carry a second copy.
+fn font_path(app: &App, name: &str) -> Option<PathBuf> {
+    let valid = name.ends_with(".ttf")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !valid || name.contains("..") {
+        return None;
+    }
+    Some(app.web_dir.parent()?.join("deck").join("fonts").join(name))
+}
+
 fn serve_static(app: &App, stream: &mut TcpStream, url_path: &str) {
     let relative = match url_path.trim_start_matches('/') {
         "" => "index.html",
@@ -118,7 +132,13 @@ fn serve_static(app: &App, stream: &mut TcpStream, url_path: &str) {
     {
         return respond(stream, "400 Bad Request", "text/plain", b"bad path");
     }
-    let path = app.web_dir.join(relative);
+    let path = match relative.strip_prefix("fonts/") {
+        Some(name) => match font_path(app, name) {
+            Some(path) => path,
+            None => return respond(stream, "404 Not Found", "text/plain", b"not found"),
+        },
+        None => app.web_dir.join(relative),
+    };
     match std::fs::read(&path) {
         Ok(bytes) => respond(stream, "200 OK", content_type(&path), &bytes),
         Err(_) => respond(stream, "404 Not Found", "text/plain", b"not found"),

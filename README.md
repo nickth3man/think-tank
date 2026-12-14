@@ -27,10 +27,24 @@ rounds' — it measures whether the position has stabilised, which is what
 convergence means here. On convergence the final synthesis reuses the
 Synthesizer's own attempt for that round.
 
-This is a CLI application. The FastAPI observability dashboard, its `/observe`
-websocket and `/profile` route that the previous implementation shipped were
-**removed** in the rewrite; the CLI prints its own per-round state and latency
-profile instead.
+## Interfaces
+
+Three presentation surfaces read the same run:
+
+| Surface | Command | What it is |
+|---|---|---|
+| CLI | `make run TOPIC="..."` | Per-round state and the latency profile in the terminal |
+| Web dashboard | `make ui` → `http://127.0.0.1:5174/` | The full run, inspectable, served locally by Rust |
+| Native window | `make app SCENARIO=converge` | A custom-painted desktop app (egui/wgpu) over the same report |
+
+The web dashboard and the native window both render `rust/src/uireport.rs`, which
+replays a recorded scenario through the real agent loop against a local stub —
+no network, no credentials. The FastAPI dashboard of the previous Python
+implementation remains removed; these are Rust-first replacements.
+
+The native window has its own design note, keyboard map and motion contract:
+[`rust/src/native/README.md`](rust/src/native/README.md). Its typography uses the
+variable faces bundled in `ui/deck/fonts` (Archivo, Inter, Geist Mono, all OFL).
 
 ## Requirements
 
@@ -94,7 +108,12 @@ rust/
 ├── Cargo.toml
 ├── src/
 │   ├── main.rs         # CLI entry point
+│   ├── bin/
+│   │   ├── think-tank-ui.rs    # Local web server for the dashboard
+│   │   └── think-tank-app.rs   # Native desktop window
 │   ├── lib.rs          # Library surface (tests use this)
+│   ├── native/         # Native presentation layer (theme, paint, motion, widgets)
+│   ├── uireport.rs     # Typed report both UIs render
 │   ├── schemas.rs      # Domain models + dimension coercion
 │   ├── state.rs        # ThinkTankState (no reducers)
 │   ├── llm.rs          # Provider registry + chat/embedding clients
@@ -116,7 +135,12 @@ rust/
     ├── support/        # Local OpenAI-protocol stub server + normalisation
     ├── gate1.rs        # Real loop against the stub: ordering, state, formula
     ├── parity.rs       # Golden-fixture parity
+    ├── native_ui.rs    # Headless native renders (1x/2x, five window classes) + keys
     └── rules.rs        # Provider/model/credential rules, dimension coercion
+ui/
+├── web/                # Dashboard: index.html, style.css, app.js, tests/capture.cjs
+├── deck/               # Deck sources, bundled variable fonts, reference shots
+└── deckgen/            # Deck build inputs
 ```
 
 ## Development
@@ -129,8 +153,18 @@ make fmt-check        # formatting check
 make lint             # clippy, warnings denied
 make check            # fmt-check + clippy + test — what CI runs
 make run TOPIC="..."  # release build, then run the CLI on that topic
+make app SCENARIO=converge   # native desktop window (also: forced)
+make ui               # local dashboard on 127.0.0.1:5174
+make ui-check         # headless browser regression checks (see note below)
 make clean            # remove build artifacts and the local knowledge base
 ```
+
+`make ui-check` drives the dashboard with a headless Chromium via
+`playwright-core` (install it in a scratch directory and pass it through
+`NODE_PATH`; set `CHROME_HEADLESS_SHELL` if Playwright's browser cache is not in
+the default location). It fails on horizontal overflow, a non-token focus ring,
+a non-roving tablist and ignored reduced-motion, and writes screenshots under
+`rust/target/tmp/web-shots/`.
 
 ### Tests
 

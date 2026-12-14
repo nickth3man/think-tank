@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build run fmt fmt-check lint test check clean
+.PHONY: help build run app ui ui-check fmt fmt-check lint test check clean
 
 CARGO := cargo
 RUST_DIR := rust
@@ -7,6 +7,7 @@ RUST_DIR := rust
 # Topic forwarded to the CLI. Quoted so a multi-word topic stays one argument
 # and `?`/`*` are not glob-expanded; empty means "prompt for one".
 TOPIC_ARG := $(if $(strip $(TOPIC)),"$(strip $(TOPIC))",)
+SCENARIO_ARG := $(if $(strip $(SCENARIO)),$(strip $(SCENARIO)),)
 
 # ─── Setup ───────────────────────────────────────────────────────────────────
 
@@ -43,6 +44,18 @@ check: fmt-check lint test ## Formatting, lints and tests (what CI runs)
 
 run: ## Run CLI deliberation: make run TOPIC="..." (prompts when TOPIC is empty)
 	$(CARGO) run --release --manifest-path $(RUST_DIR)/Cargo.toml -- $(TOPIC_ARG)
+
+# ─── Interfaces ──────────────────────────────────────────────────────────────
+
+app: ## Run the native desktop app: make app SCENARIO=converge|forced
+	$(CARGO) run --release --manifest-path $(RUST_DIR)/Cargo.toml --bin think-tank-app -- $(SCENARIO_ARG)
+
+ui: ## Serve the local web dashboard on http://127.0.0.1:5174/
+	$(CARGO) run --release --manifest-path $(RUST_DIR)/Cargo.toml --bin think-tank-ui
+
+ui-check: ## Headless browser regression checks for the dashboard (needs Playwright's headless Chromium)
+	$(CARGO) build --release --manifest-path $(RUST_DIR)/Cargo.toml --bin think-tank-ui
+	node ui/web/tests/capture.cjs $(RUST_DIR)/target/tmp/web-shots/latest
 
 # ─── Cleanup ─────────────────────────────────────────────────────────────────
 
