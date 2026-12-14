@@ -116,6 +116,22 @@ fn max_rounds_forces_best_effort_synthesis() {
 }
 
 #[test]
+fn default_config_converges_above_its_documented_threshold() {
+    let mut state = initial_state("topic", None);
+    state.current_round = 1;
+    state
+        .claims
+        .push(claim(0, "prior position text", vec![1.0, 0.0]));
+    state
+        .claims
+        .push(claim(1, "current position text", vec![0.6, 0.8]));
+
+    let after = arbiter_node(&state).expect("arbiter");
+    assert!((after.alignment_score - 0.68).abs() < 1e-9);
+    assert_eq!(route_after_arbiter(&after), Route::End);
+}
+
+#[test]
 fn expansion_directive_targets_next_round_and_weak_dimensions() {
     let mut state = initial_state("topic", None);
     let mut first = claim(0, "first position text", vec![1.0, 0.0]);
@@ -320,7 +336,7 @@ fn researcher_embeds_with_the_configured_embedding_provider() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cli_exits_zero_on_a_stub_run() {
+fn cli_reports_success_and_profiles_a_failed_run() {
     use std::process::Command;
 
     let _guard = support::lock();
@@ -329,7 +345,8 @@ fn cli_exits_zero_on_a_stub_run() {
     install_env(&base_url);
     install_script(script());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_think-tank"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_think-tank"));
+    command
         .arg("Should companies adopt fully remote work?")
         .env("THINK_TANK_KB_PATH", dir.path.to_str().unwrap())
         .env("THINK_TANK_PROVIDER", "ollama_cloud")
@@ -340,9 +357,8 @@ fn cli_exits_zero_on_a_stub_run() {
         )
         .env("THINK_TANK_BASE_URL_OPENROUTER", format!("{}/v1", base_url))
         .env("OLLAMA_CLOUD_API_KEY", "stub-chat-key")
-        .env("OPENROUTER_API_KEY", "stub-embed-key")
-        .output()
-        .expect("run the CLI binary");
+        .env("OPENROUTER_API_KEY", "stub-embed-key");
+    let output = command.output().expect("run the CLI binary");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -364,6 +380,19 @@ fn cli_exits_zero_on_a_stub_run() {
     );
     assert!(stdout.contains("Round ............. 0"), "round 0 printed");
     assert!(stdout.contains("Round ............. 1"), "round 1 printed");
+
+    install_script(Vec::new());
+    let failure = command
+        .env("THINK_TANK_PROFILE", "1")
+        .output()
+        .expect("run the CLI with empty stub responses");
+    let stderr = String::from_utf8_lossy(&failure.stderr);
+    let stdout = String::from_utf8_lossy(&failure.stdout);
+    assert_eq!(failure.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("deliberation failed"), "{stderr}");
+    assert!(stdout.contains("PROFILE"), "{stdout}");
+    assert!(stdout.contains("researcher.llm"), "{stdout}");
+    assert!(!stdout.contains("DELIBERATION COMPLETE"), "{stdout}");
 }
 
 #[test]
@@ -387,6 +416,49 @@ fn cli_without_credentials_exits_nonzero_and_says_what_is_missing() {
     assert!(stderr.contains("Missing credentials"), "stderr: {}", stderr);
     assert!(stderr.contains("OLLAMA_CLOUD_API_KEY"));
     assert!(stderr.contains("OPENROUTER_API_KEY"));
+}
+
+#[test]
+fn cli_rejects_a_blank_topic_before_provider_setup() {
+    use std::process::{Command, Stdio};
+
+    for args in [vec!["  "], vec![]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_think-tank"))
+            .args(args)
+            .env_clear()
+            .stdin(Stdio::null())
+            .output()
+            .expect("run the CLI binary");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("No topic provided"), "{stderr}");
+    }
+}
+
+#[test]
+fn cli_rejects_invalid_provider_config_before_opening_the_kb() {
+    use std::process::Command;
+
+    let _guard = support::lock();
+    let dir = TempDir::new("cli-invalid-provider");
+    let blocked_store = dir.path.join("blocked");
+    std::fs::write(&blocked_store, "not a directory").unwrap();
+    for variable in ["THINK_TANK_PROVIDER", "THINK_TANK_SKEPTIC_PROVIDER"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_think-tank"))
+            .arg("topic")
+            .env_clear()
+            .env("THINK_TANK_KB_PATH", &blocked_store)
+            .env("OLLAMA_CLOUD_API_KEY", "stub-chat-key")
+            .env("OPENROUTER_API_KEY", "stub-embed-key")
+            .env("THINK_TANK_BASE_URL_OPENROUTER", "http://127.0.0.1:0/v1")
+            .env(variable, "typo")
+            .output()
+            .expect("run the CLI binary");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{variable}: {stderr}");
+        assert!(stderr.contains("Unknown provider"), "{variable}: {stderr}");
+        assert!(output.stdout.is_empty(), "{variable}: run started");
+    }
 }
 
 #[test]

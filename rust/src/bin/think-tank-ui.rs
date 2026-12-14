@@ -19,6 +19,7 @@ const DEFAULT_PORT: u16 = 5174;
 
 struct App {
     web_dir: PathBuf,
+    scenarios: Vec<String>,
     /// Replays mutate process-wide env and stub state, so they run one at a time
     /// and each scenario is replayed only once.
     reports: Mutex<HashMap<String, Value>>,
@@ -184,20 +185,26 @@ fn handle(app: &App, mut stream: TcpStream) {
             respond(&mut stream, "200 OK", "text/plain", version.as_bytes());
         }
         "/api/scenarios" => {
-            respond_json(
-                &mut stream,
-                "200 OK",
-                &json!({"scenarios": uireport::scenario_names()}),
-            );
+            respond_json(&mut stream, "200 OK", &json!({"scenarios": app.scenarios}));
         }
         "/api/report" => {
             let Some(name) = query_param(query, "scenario") else {
                 return respond_json(
                     &mut stream,
                     "400 Bad Request",
-                    &json!({"error": "missing ?scenario=", "scenarios": uireport::scenario_names()}),
+                    &json!({"error": "missing ?scenario=", "scenarios": app.scenarios}),
                 );
             };
+            if !app.scenarios.contains(&name) {
+                return respond_json(
+                    &mut stream,
+                    "404 Not Found",
+                    &json!({
+                        "error": format!("unknown scenario {name:?}"),
+                        "scenarios": app.scenarios
+                    }),
+                );
+            }
             let mut cache = app.reports.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(report) = cache.get(&name) {
                 return respond_json(&mut stream, "200 OK", report);
@@ -235,6 +242,7 @@ fn main() {
     };
     let app = Arc::new(App {
         web_dir,
+        scenarios: uireport::scenario_names(),
         reports: Mutex::new(HashMap::new()),
     });
     println!("Think Tank UI: http://127.0.0.1:{}/", port);

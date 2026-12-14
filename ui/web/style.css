@@ -314,7 +314,8 @@ details.inline-more .spark { margin-bottom: 2px; }
 
 /* ── sources ──────────────────────────────────────────────────────────── */
 .sources .helper { margin-top: 0; }
-.ev-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 128px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink2); }
+.ev-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) min(128px, 30%); gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink2); }
+.ev-row > :nth-child(2) { overflow-wrap: anywhere; }
 .ev-row:last-child { border-bottom: 0; }
 .sim { display: flex; align-items: center; justify-content: flex-end; font-family: var(--mono); font-size: 11px; }
 

@@ -247,9 +247,79 @@ fn reasoning_effort_is_opt_in_per_provider() {
     assert_eq!(ollama.reasoning_effort, Some("none"));
 }
 
+#[test]
+fn chat_request_omits_reasoning_effort_for_unsupported_providers() {
+    use think_tank::llm::invoke_structured;
+
+    let _g = clean_env();
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    std::env::set_var("THINK_TANK_BASE_URL_MISTRAL", format!("{base_url}/v1"));
+    std::env::set_var("THINK_TANK_REASONING_EFFORT", "medium");
+    std::env::set_var("THINK_TANK_SKEPTIC_REASONING_EFFORT", "high");
+    let entry = support::ScriptEntry {
+        schema: "SkepticOutput".into(),
+        payload: json!({
+            "target_claim_id": "a-claim",
+            "stance": "refine",
+            "content": "Compare the results across teams",
+            "reasoning": "The team sizes vary substantially"
+        }),
+    };
+
+    for (provider, effort) in [("mistral", None), ("ollama_cloud", Some("high"))] {
+        std::env::set_var("THINK_TANK_SKEPTIC_PROVIDER", provider);
+        support::install_script(vec![entry.clone()]);
+        invoke_structured("skeptic", &Config::new(), SchemaKind::Skeptic, "", "", 0.0).unwrap();
+        assert_eq!(
+            support::last_chat_request()
+                .get("reasoning_effort")
+                .and_then(|value| value.as_str()),
+            effort,
+            "{provider}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Embeddings
 // ---------------------------------------------------------------------------
+
+#[test]
+fn embedding_batches_keep_input_order_and_reject_incomplete_or_invalid_vectors() {
+    use think_tank::llm::embed_documents;
+
+    let _g = clean_env();
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    let provider = resolve_embedding_provider(None).unwrap();
+    let texts = ["first".into(), "second".into()];
+    let embed = || embed_documents(provider, "stub-embed", &texts);
+
+    support::next_embedding_response(json!({"data": [
+        {"index": 1, "embedding": [0, 1]},
+        {"index": 0, "embedding": [1, 0]}
+    ]}));
+    assert_eq!(embed().unwrap(), vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
+
+    for rejected in [
+        json!([{"index": 0, "embedding": [1, 0]}]),
+        json!([{"index": 0, "embedding": [1, 0]}, {"index": 0, "embedding": [0, 1]}]),
+        json!([{"index": 0, "embedding": [1, 0]}, {"index": 1, "embedding": [0, "bad"]}]),
+        json!([{"index": 0, "embedding": [1, 0]}, {"index": 1, "embedding": [1]}]),
+        json!([{"index": 0, "embedding": []}, {"index": 1, "embedding": []}]),
+        json!([{"embedding": [1, 0]}, {"index": 1, "embedding": [0, 1]}]),
+    ] {
+        support::next_embedding_response(json!({"data": rejected}));
+        assert!(embed().is_err(), "accepted {rejected}");
+    }
+
+    support::next_embedding_response(json!({"data": [
+        {"embedding": [1, 0]},
+        {"embedding": [0, 1]}
+    ]}));
+    assert_eq!(embed().unwrap(), vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
+}
 
 #[test]
 fn embeddings_resolve_independently_of_chat() {
@@ -288,6 +358,57 @@ fn collection_name_tracks_provider_and_model() {
     assert!(embedding_collection_name(None, None)
         .unwrap()
         .ends_with("__openrouter-some-weird-model-v2"));
+}
+
+#[test]
+fn an_open_vector_store_keeps_its_embedding_provider() {
+    use think_tank::kb::get_vector_store;
+
+    let _g = clean_env();
+    let dir = support::TempDir::new("bound-embedding-provider");
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    std::env::set_var("THINK_TANK_KB_PATH", &dir.path);
+    let mut store = get_vector_store().unwrap();
+    let passage = "Evidence from the first embedding space";
+    store
+        .add_documents(vec![("first".into(), passage.into(), Default::default())])
+        .unwrap();
+
+    std::env::set_var("THINK_TANK_EMBEDDING_PROVIDER", "mistral");
+    std::env::set_var("THINK_TANK_BASE_URL_MISTRAL", "http://127.0.0.1:0/v1");
+    let matches = store.similarity_search_scored(passage, 1).unwrap();
+    assert_eq!(matches[0].1.id, "first");
+    assert!((matches[0].0 - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_failed_collection_write_leaves_the_store_ready_to_retry() {
+    use think_tank::kb::get_vector_store;
+
+    let _g = clean_env();
+    let dir = support::TempDir::new("collection-write-retry");
+    let base_url = support::spawn_server();
+    support::install_env(&base_url);
+    std::env::set_var("THINK_TANK_KB_PATH", &dir.path);
+    let mut store = get_vector_store().unwrap();
+    let target = dir.path.join(format!("{}.json", store.collection.name));
+    std::fs::create_dir(&target).unwrap();
+
+    let documents = vec![(
+        "new".into(),
+        "A document to save".into(),
+        Default::default(),
+    )];
+    assert!(store.add_documents(documents.clone()).is_err());
+    assert!(store.is_empty());
+    assert_eq!(std::fs::read_dir(&dir.path).unwrap().count(), 1);
+
+    std::fs::remove_dir(&target).unwrap();
+    store.add_documents(documents).unwrap();
+    let saved = get_vector_store().unwrap();
+    assert_eq!(saved.collection.documents.len(), 1);
+    assert_eq!(saved.collection.documents[0].id, "new");
 }
 
 // ---------------------------------------------------------------------------

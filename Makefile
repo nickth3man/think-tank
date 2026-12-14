@@ -4,9 +4,10 @@
 CARGO := cargo
 RUST_DIR := rust
 
-# Topic forwarded to the CLI. Quoted so a multi-word topic stays one argument
-# and `?`/`*` are not glob-expanded; empty means "prompt for one".
-TOPIC_ARG := $(if $(strip $(TOPIC)),"$(strip $(TOPIC))",)
+# Pass the literal topic through the environment so the shell treats it as data.
+unexport TOPIC
+export THINK_TANK_MAKE_TOPIC := $(value TOPIC)
+TOPIC_ARG := $(if $(strip $(THINK_TANK_MAKE_TOPIC)),"$$THINK_TANK_MAKE_TOPIC")
 SCENARIO_ARG := $(if $(strip $(SCENARIO)),$(strip $(SCENARIO)),)
 
 # ─── Setup ───────────────────────────────────────────────────────────────────

@@ -40,6 +40,17 @@ fn prompt_topic() -> String {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let topic = if args.is_empty() {
+        prompt_topic()
+    } else {
+        args.join(" ").trim().to_string()
+    };
+    if topic.is_empty() {
+        eprintln!("No topic provided. Pass it as a CLI argument or enter it when prompted.");
+        std::process::exit(1);
+    }
+
     let prepared = match prepare_run() {
         Ok(prepared) => prepared,
         Err(PrepareError::Missing(exc)) => {
@@ -71,17 +82,6 @@ fn main() {
         println!("[seed] Vector collection already has documents — skipping seed.\n");
     }
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let topic = if args.is_empty() {
-        prompt_topic()
-    } else {
-        args.join(" ").trim().to_string()
-    };
-    if topic.is_empty() {
-        eprintln!("No topic provided. Pass it as a CLI argument or enter it when prompted.");
-        std::process::exit(1);
-    }
-
     let state = initial_state(&topic, None);
     print!("{}", separator(&format!("THINK TANK — Topic: {}", topic)));
     let _ = io::stdout().flush();
@@ -105,20 +105,24 @@ fn main() {
         })
     });
 
-    match outcome {
-        Ok(final_state) => {
-            if final_state.synthesis.is_none() {
-                eprintln!("deliberation ended without a synthesis");
-                std::process::exit(1);
-            }
+    let success = match outcome {
+        Ok(final_state) if final_state.synthesis.is_some() => {
             print!("{}", separator("DELIBERATION COMPLETE"));
-            if recorder().enabled() {
-                println!("{}", recorder().report(40, Some(&run_id)));
-            }
+            true
+        }
+        Ok(_) => {
+            eprintln!("deliberation ended without a synthesis");
+            false
         }
         Err(err) => {
             eprintln!("deliberation failed: {}", err);
-            std::process::exit(1);
+            false
         }
+    };
+    if recorder().enabled() {
+        println!("{}", recorder().report(40, Some(&run_id)));
+    }
+    if !success {
+        std::process::exit(1);
     }
 }

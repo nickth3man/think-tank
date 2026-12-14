@@ -127,6 +127,17 @@ function outcomeSentence() {
   return `The debate reached its ${R.config.max_rounds}-round limit before the score reached the ${t} target. This is the answer from the last round (score ${score}).`;
 }
 
+const reportUrl = (scenario) => `/api/report?scenario=${encodeURIComponent(scenario)}`;
+
+function linkedStep() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const round = Number(params.get("r"));
+  const step = params.get("s");
+  if (!roundOf(round)) return null;
+  if (step === "final") return { round: R.rounds.length, step };
+  return STEPS.some((item) => item.id === step) ? { round, step } : null;
+}
+
 // ---------- small parts ----------
 
 function chipAgent(id) {
@@ -508,7 +519,7 @@ function renderEvidence() {
   return `<div class="panel sources">
     <h2>Sources the Researcher used <span class="muted">— the closest matches from the document library</span></h2>
     <p class="helper">Each passage is shown with a score for how closely its meaning matches the question: 1.00 would be a perfect match, 0.00 unrelated, and below 0 means opposite.</p>
-    <div class="ev">${e.documents.map((d, i) => `<div class="ev-row"><span class="n">#${i + 1}</span><span class="clip2">${esc(d.text)}</span>
+    <div class="ev">${e.documents.map((d, i) => `<div class="ev-row"><span class="n">#${i + 1}</span><span>${esc(d.text)}</span>
       <span class="sim" title="${esc(TIPS.sources)}">${meter(Math.max(d.similarity, 0))}<b>${n2(d.similarity)}</b></span></div>`).join("")}</div>
   </div>`;
 }
@@ -565,7 +576,9 @@ function renderSettings() {
     ["Schema", `v${R.schema_version}`],
     ...Object.entries(c.values).map(([k, v]) => [`set ${k}`, v]),
   ];
-  return `<div class="chips">${chips.map(([k, v]) => `<span class="chip"><span class="muted">${esc(k)}</span> <b>${esc(v)}</b></span>`).join("")}</div>`;
+  const scenario = chrome.current;
+  return `<div class="chips">${chips.map(([k, v]) => `<span class="chip"><span class="muted">${esc(k)}</span> <b>${esc(v)}</b></span>`).join("")}
+    <a class="ref" href="${reportUrl(scenario)}" download="think-tank-${esc(scenario)}.json">Download replay JSON</a></div>`;
 }
 
 function renderFields() {
@@ -606,7 +619,7 @@ function render() {
     ${renderIntro()}
     ${renderVerdict()}
     ${renderProcess()}
-    <main class="grid" id="main">
+    <main class="grid" id="main" tabindex="-1">
       ${renderRail()}
       <div class="center">
         ${renderDetail()}
@@ -628,7 +641,10 @@ function render() {
   if (focusKey) document.querySelector(`[data-${focusKey}="${focusVal}"]`)?.focus({ preventScroll: true });
   app.querySelector("details.intro")?.addEventListener("toggle", (event) => { introOpen = event.currentTarget.open; });
   app.querySelector("details.tech")?.addEventListener("toggle", (event) => { techOpen = event.currentTarget.open; });
-  history.replaceState(null, "", `#r=${sel.round}&s=${sel.step}`);
+  const url = new URL(location.href);
+  url.searchParams.set("scenario", chrome.current);
+  url.hash = `r=${sel.round}&s=${sel.step}`;
+  history.replaceState(null, "", url);
 }
 
 function go(round, step) {
@@ -659,6 +675,14 @@ function play() {
   timer = setTimeout(tick, reducedMotion() ? 600 : 1150);
   render();
 }
+
+document.querySelector(".skip").addEventListener("click", (event) => {
+  const main = document.getElementById("main");
+  if (!main) return;
+  event.preventDefault();
+  main.focus();
+  main.scrollIntoView();
+});
 
 app.addEventListener("click", (event) => {
   const t = event.target.closest("[data-go],[data-act],[data-tab],[data-ref]");
@@ -739,11 +763,10 @@ async function load() {
   const { scenarios } = await getJson("/api/scenarios");
   const asked = new URL(location.href).searchParams.get("scenario");
   const current = scenarios.includes(asked) ? asked : scenarios[0];
-  R = await getJson(`/api/report?scenario=${encodeURIComponent(current)}`);
+  R = await getJson(reportUrl(current));
   IX = build(R);
   chrome = { scenarios, current };
-  const m = location.hash.match(/r=(\d+)&s=(\w+)/);
-  sel = m && roundOf(Number(m[1])) ? { round: Number(m[1]), step: m[2] } : { round: R.rounds.length, step: "arbiter" };
+  sel = linkedStep() ?? order().at(-1);
   document.title = `Think Tank · ${R.topic}`;
   render();
 }
@@ -754,16 +777,29 @@ load().catch((error) => {
 
 // Deep links: a hash change selects another round/step without a reload.
 window.addEventListener("hashchange", () => {
-  const m = location.hash.match(/r=(\d+)&s=(\w+)/);
-  if (m && roundOf(Number(m[1]))) go(m[1], m[2]);
+  if (!R || location.hash === "#main") return;
+  const target = linkedStep() ?? order().at(-1);
+  go(target.round, target.step);
 });
 
 // Dev live-reload: reload when any file under ui/web changes.
 let seenVersion = null;
-setInterval(async () => {
+let checkingVersion = false;
+
+async function checkVersion() {
+  if (document.hidden || checkingVersion) return;
+  checkingVersion = true;
   try {
-    const version = await (await fetch("/__version")).text();
+    const response = await fetch("/__version");
+    if (!response.ok) return;
+    const version = await response.text();
     if (seenVersion !== null && version !== seenVersion) location.reload();
     seenVersion = version;
   } catch { /* server restarting */ }
-}, 700);
+  finally {
+    checkingVersion = false;
+  }
+}
+
+document.addEventListener("visibilitychange", checkVersion);
+setInterval(checkVersion, 700);

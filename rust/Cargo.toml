@@ -3,6 +3,7 @@ name = "think-tank"
 version = "0.1.0"
 edition = "2021"
 description = "Multi-agent deliberation system: structured debate and convergence"
+default-run = "think-tank"
 
 [lib]
 name = "think_tank"

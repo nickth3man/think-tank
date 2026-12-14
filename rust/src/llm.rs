@@ -223,12 +223,18 @@ fn int_env(name: &str, default: u32) -> u32 {
 }
 
 /// Reasoning effort to send, or `None` to omit the parameter entirely.
-fn effort_for(provider: &Provider) -> Option<String> {
-    provider.reasoning_effort?;
-    std::env::var("THINK_TANK_REASONING_EFFORT")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(|| provider.reasoning_effort.map(|e| e.to_string()))
+fn effort_for(provider: &Provider, agent_effort: Option<&str>) -> Option<String> {
+    let default = provider.reasoning_effort?;
+    Some(
+        agent_effort
+            .map(str::to_owned)
+            .or_else(|| {
+                std::env::var("THINK_TANK_REASONING_EFFORT")
+                    .ok()
+                    .filter(|v| !v.is_empty())
+            })
+            .unwrap_or_else(|| default.to_string()),
+    )
 }
 
 /// Per-agent chat client settings.
@@ -381,11 +387,7 @@ fn chat_completion(
         "temperature": spec.temperature,
         "max_tokens": token_cap,
     });
-    let effort = spec
-        .reasoning_effort
-        .clone()
-        .or_else(|| effort_for(provider));
-    if let Some(effort) = effort {
+    if let Some(effort) = effort_for(provider, spec.reasoning_effort.as_deref()) {
         body["reasoning_effort"] = json!(effort);
     }
     if let Some(kind) = schema {
@@ -581,6 +583,17 @@ fn embed_batch(
     model: &str,
     texts: &[String],
 ) -> Result<Vec<Vec<f64>>, String> {
+    #[derive(serde::Deserialize)]
+    struct EmbeddingItem {
+        index: Option<usize>,
+        embedding: Vec<f64>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct EmbeddingResponse {
+        data: Vec<EmbeddingItem>,
+    }
+
     let key = api_key(provider)?;
     let url = format!(
         "{}/embeddings",
@@ -588,24 +601,32 @@ fn embed_batch(
     );
     let body = json!({"model": model, "input": texts});
     let response = post_json(&url, &key, &provider.default_headers(), &body)?;
-    let data = response
-        .get("data")
-        .and_then(|d| d.as_array())
-        .ok_or_else(|| "embedding response had no data".to_string())?;
-    let mut out = Vec::with_capacity(data.len());
-    for item in data {
-        let embedding = item
-            .get("embedding")
-            .and_then(|e| e.as_array())
-            .ok_or_else(|| "embedding item had no vector".to_string())?;
-        out.push(
-            embedding
-                .iter()
-                .filter_map(|v| v.as_f64())
-                .collect::<Vec<f64>>(),
-        );
+    let EmbeddingResponse { mut data } =
+        serde_json::from_value(response).map_err(|e| format!("invalid embedding response: {e}"))?;
+    if data.len() != texts.len() {
+        return Err(format!(
+            "embedding response returned {} vectors for {} inputs",
+            data.len(),
+            texts.len()
+        ));
     }
-    Ok(out)
+    if data.iter().any(|item| item.index.is_some()) {
+        data.sort_unstable_by_key(|item| item.index);
+        if data
+            .iter()
+            .enumerate()
+            .any(|(i, item)| item.index != Some(i))
+        {
+            return Err("embedding response had missing or invalid input indices".into());
+        }
+    }
+    if let Some(first) = data.first() {
+        let dimensions = first.embedding.len();
+        if dimensions == 0 || data.iter().any(|item| item.embedding.len() != dimensions) {
+            return Err("embedding response had empty or inconsistent vectors".into());
+        }
+    }
+    Ok(data.into_iter().map(|item| item.embedding).collect())
 }
 
 /// Embed a batch of documents, recording one span per batch.
@@ -631,7 +652,15 @@ pub fn embed_documents(
 pub fn embed_query(text: &str) -> Result<Vec<f64>, String> {
     let provider = resolve_embedding_provider(None)?;
     let model = embedding_model(provider, None);
-    let mut vectors = embed_batch(provider, &model, &[text.to_string()])?;
+    embed_query_with(provider, &model, text)
+}
+
+pub(crate) fn embed_query_with(
+    provider: &Provider,
+    model: &str,
+    text: &str,
+) -> Result<Vec<f64>, String> {
+    let mut vectors = embed_batch(provider, model, &[text.to_string()])?;
     vectors
         .pop()
         .ok_or_else(|| "embedding response was empty".to_string())

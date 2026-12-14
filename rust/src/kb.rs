@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::llm::{
-    embed_documents, embed_query, embedding_collection_name, embedding_model,
+    embed_documents, embed_query_with, embedding_collection_name, embedding_model,
     resolve_embedding_provider,
 };
 use crate::telemetry::span;
@@ -95,17 +95,23 @@ impl VectorStore {
         }
         let payload = serde_json::to_vec_pretty(&self.collection)
             .map_err(|e| format!("serialising collection: {}", e))?;
-        let tmp = self.path.with_extension("json.tmp");
-        {
-            let mut file = std::fs::File::create(&tmp)
-                .map_err(|e| format!("writing {}: {}", tmp.display(), e))?;
-            file.write_all(&payload)
-                .map_err(|e| format!("writing {}: {}", tmp.display(), e))?;
-            file.flush()
-                .map_err(|e| format!("flushing {}: {}", tmp.display(), e))?;
+        let tmp = self
+            .path
+            .with_extension(format!("json.{}.tmp", uuid::Uuid::new_v4()));
+        let mut file = std::fs::File::create_new(&tmp)
+            .map_err(|e| format!("creating {}: {}", tmp.display(), e))?;
+        let written = file.write_all(&payload).and_then(|()| file.flush());
+        drop(file);
+        let result = written
+            .map_err(|e| format!("writing {}: {}", tmp.display(), e))
+            .and_then(|()| {
+                std::fs::rename(&tmp, &self.path)
+                    .map_err(|e| format!("renaming into {}: {}", self.path.display(), e))
+            });
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
-        std::fs::rename(&tmp, &self.path)
-            .map_err(|e| format!("renaming into {}: {}", self.path.display(), e))
+        result
     }
 
     /// Cheap emptiness probe — no embedding round trip.
@@ -119,6 +125,7 @@ impl VectorStore {
     ) -> Result<(), String> {
         let texts: Vec<String> = docs.iter().map(|(_, text, _)| text.clone()).collect();
         let vectors = embed_documents(self.provider, &self.model, &texts)?;
+        let original_len = self.collection.documents.len();
         for ((id, text, metadata), embedding) in docs.into_iter().zip(vectors) {
             self.collection.documents.push(StoredDocument {
                 id,
@@ -127,7 +134,11 @@ impl VectorStore {
                 metadata,
             });
         }
-        self.save()
+        if let Err(error) = self.save() {
+            self.collection.documents.truncate(original_len);
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Top-k similarity search by cosine similarity, highest first.
@@ -148,7 +159,7 @@ impl VectorStore {
         if self.collection.documents.is_empty() {
             return Ok(Vec::new());
         }
-        let query_embedding = embed_query(query)?;
+        let query_embedding = embed_query_with(self.provider, &self.model, query)?;
         let mut scored: Vec<(f64, &StoredDocument)> = self
             .collection
             .documents
@@ -232,4 +243,56 @@ pub fn retrieve(topic: &str, k: usize) -> Result<String, String> {
         .map(|doc| doc.text)
         .collect::<Vec<_>>()
         .join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Barrier;
+
+    #[test]
+    fn concurrent_saves_publish_complete_snapshots() {
+        let dir = crate::devstub::TempDir::new("parallel-saves");
+        let path = dir.path.join("collection.json");
+        let old_temp = path.with_extension("json.tmp");
+        std::fs::write(&old_temp, "older writer").unwrap();
+        let barrier = Barrier::new(8);
+
+        std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..8)
+                .map(|i| {
+                    let store = VectorStore {
+                        collection: Collection {
+                            name: "test".into(),
+                            documents: vec![StoredDocument {
+                                id: i.to_string(),
+                                text: i.to_string().repeat(100_000),
+                                embedding: vec![1.0],
+                                metadata: BTreeMap::new(),
+                            }],
+                        },
+                        path: path.clone(),
+                        provider: resolve_embedding_provider(Some("openrouter")).unwrap(),
+                        model: "test".into(),
+                    };
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        barrier.wait();
+                        store.save()
+                    })
+                })
+                .collect();
+            for writer in writers {
+                writer.join().unwrap().unwrap();
+            }
+        });
+
+        let saved = load(&path, "test").unwrap();
+        let [document] = saved.documents.as_slice() else {
+            panic!("expected exactly one saved document");
+        };
+        assert_eq!(document.text, document.id.repeat(100_000));
+        assert_eq!(std::fs::read_to_string(old_temp).unwrap(), "older writer");
+        assert_eq!(std::fs::read_dir(&dir.path).unwrap().count(), 2);
+    }
 }
